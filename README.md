@@ -526,6 +526,9 @@ forest_stands %>% CHECK_VALID()
 #### `MAKE_VALID_POLYS()` - Repair Invalid Geometries
 
 Fix invalid polygon geometries using precision setting and validation. Resolves self-intersections, bow-ties, duplicate vertices.
+Empty and non-polygon results are dropped. Output is MULTIPOLYGON if any input
+is MULTIPOLYGON, otherwise POLYGON; splitting multipart polygons can repeat
+attributes. Repaired geometry collection rows are placed after other rows.
 
 **Parameters:**
 - `.data` - sf object with polygon geometries

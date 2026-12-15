@@ -14,7 +14,7 @@ MAKE_VALID_POLYS(.data, precision)
 values preserve more detail but may not fix precision-related issues.}
 }
 \value{
-An sf object containing only valid POLYGON geometries
+An sf object containing only valid POLYGON or MULTIPOLYGON geometries
 }
 \description{
 Fixes invalid polygon geometries using a combination of precision setting,
@@ -27,9 +27,13 @@ The function:
 \enumerate{
 \item Sets coordinate precision to snap nearby vertices
 \item Repairs invalid geometries with st_make_valid()
-\item Extracts only polygon geometries (drops points/lines)
-\item Standardizes output to POLYGON type
+\item Extracts polygons from geometry collections and drops non-polygon and
+empty geometries
+\item Uses MULTIPOLYGON output if any input is MULTIPOLYGON, otherwise POLYGON
 }
+
+Collection rows are placed after other rows. Casting multipart geometries
+to POLYGON can split features and repeat their attributes.
 }
 \examples{
 \dontrun{

@@ -319,15 +319,19 @@ CALC_HA <- function(.data) {
 #' The function:
 #' 1. Sets coordinate precision to snap nearby vertices
 #' 2. Repairs invalid geometries with st_make_valid()
-#' 3. Extracts only polygon geometries (drops points/lines)
-#' 4. Standardizes output to POLYGON type
+#' 3. Extracts polygons from geometry collections and drops non-polygon and
+#'    empty geometries
+#' 4. Uses MULTIPOLYGON output if any input is MULTIPOLYGON, otherwise POLYGON
+#'
+#' Collection rows are placed after other rows. Casting multipart geometries
+#' to POLYGON can split features and repeat their attributes.
 #'
 #' @param .data An sf object with polygon geometries (possibly invalid)
 #' @param precision Numeric precision value for st_set_precision(). Typical values:
 #'   1000 (meter precision), 10000 (decimeter), 100000 (centimeter). Higher
 #'   values preserve more detail but may not fix precision-related issues.
 #'
-#' @return An sf object containing only valid POLYGON geometries
+#' @return An sf object containing only valid POLYGON or MULTIPOLYGON geometries
 #'
 #' @examples
 #' \dontrun{
@@ -337,14 +341,41 @@ CALC_HA <- function(.data) {
 #' }
 #'
 #' @export
-MAKE_VALID_POLYS <- function(.data, precision) {.data %>%
-    sf::st_set_precision(precision) %>%
-    
-    sf::st_make_valid() %>%
-    sf::st_collection_extract("POLYGON") %>%
-      sf::st_cast("MULTIPOLYGON") %>%
-      sf::st_cast("POLYGON") }
+MAKE_VALID_POLYS <- function(.data, precision) {
+  # Record original geometry type to keep the output consistent with input
+  orig_type <- as.character(unique(sf::st_geometry_type(.data)))
+  target_type <- if ("MULTIPOLYGON" %in% orig_type) "MULTIPOLYGON" else "POLYGON"
 
+  out <- .data %>%
+    sf::st_set_precision(precision) %>%
+    sf::st_make_valid()
+
+  # Only run st_collection_extract if st_make_valid actually created GEOMETRYCOLLECTIONs
+  is_gc <- sf::st_geometry_type(out) == "GEOMETRYCOLLECTION"
+  if (any(is_gc)) {
+    # Extract polygons only from the problematic collection rows
+    gc_fixed <- out[is_gc, ] %>%
+      sf::st_collection_extract("POLYGON")
+
+    # Recombine untouched valid polygons with the extracted polygons
+    out <- dplyr::bind_rows(out[!is_gc, ], gc_fixed)
+  }
+
+  # Drop non-polygon remnants (e.g., collapsed lines/points) and empty geometries
+  out <- out %>%
+    dplyr::filter(
+      sf::st_geometry_type(.) %in% c("POLYGON", "MULTIPOLYGON"),
+      !sf::st_is_empty(.)
+    )
+
+  # Safely cast back to match the input geometry type (even if 0 rows remain)
+  if (nrow(out) == 0) {
+    sf::st_geometry(out) <- sf::st_sfc(crs = sf::st_crs(.data))
+    return(sf::st_cast(out, target_type))
+  }
+
+  suppressWarnings(sf::st_cast(out, target_type))
+}
 
 
 
