@@ -111,3 +111,77 @@ ROBOCOPY_FOLDER <- function(
   message("Robocopy finished (exit code ", status, ").")
   invisible(status)
 }
+
+#' Write Output to a Temporary Folder, Then Robocopy to the Destination
+#'
+#' Runs `write_fun` with a unique temporary folder under `temp_root` (default
+#' `C:/Temp`) as the working directory, so relative output paths are written
+#' there. Copies that folder to
+#' `destination_dir` with [ROBOCOPY_FOLDER()], and deletes the temporary
+#' folder once the copy has completed. Useful when writing directly to a slow
+#' network drive is inefficient. The temporary folder is also removed if
+#' writing or copying fails; in that case the error is re-raised.
+#'
+#' @param write_fun Code that writes the output, e.g.
+#'   `st_write(x, "x.gpkg", append = FALSE)` or a block in `{ }`. It is
+#'   evaluated with the temporary folder as the working directory, so use
+#'   relative file names (not absolute paths). Alternatively, a function taking
+#'   the temporary folder path as its only argument.
+#' @param destination_dir Final destination folder (created if missing).
+#' @param threads Number of copy threads passed to [ROBOCOPY_FOLDER()].
+#'   Default 8.
+#' @param temp_root Parent folder for the temporary folder. Default
+#'   `"C:/Temp"` (created if missing).
+#' @param include_subfolders Passed to [ROBOCOPY_FOLDER()]. Default `TRUE`.
+#'
+#' @return Invisibly, the robocopy exit code.
+#'
+#' @examples
+#' \dontrun{
+#' ROBOCOPY_VIA_TEMP(
+#'   sf::st_write(my_sf, "out.gpkg", append = FALSE),
+#'   destination_dir = "W:/project/output",
+#'   threads = 16
+#' )
+#' }
+#'
+#' @export
+ROBOCOPY_VIA_TEMP <- function(
+  write_fun,
+  destination_dir,
+  threads = 8,
+  temp_root = "C:/Temp",
+  include_subfolders = TRUE
+) {
+  dir.create(temp_root, showWarnings = FALSE, recursive = TRUE)
+  tmp_dir <- file.path(
+    temp_root,
+    paste0("robocopy_tmp_", format(Sys.time(), "%Y%m%d%H%M%S"), "_", Sys.getpid())
+  )
+  if (!dir.create(tmp_dir, recursive = TRUE)) {
+    stop("Could not create temporary folder: ", tmp_dir)
+  }
+  # Runs on success and on error, so the temp folder is never left behind
+  on.exit(unlink(tmp_dir, recursive = TRUE, force = TRUE), add = TRUE)
+
+  message("Writing output to temporary folder: ", tmp_dir)
+  # write_fun is evaluated lazily here, with the temp folder as the working
+  # directory, so relative paths in the code land in the temp folder
+  old_wd <- setwd(tmp_dir)
+  tryCatch(
+    {
+      value <- write_fun
+      if (is.function(value)) value(tmp_dir)
+    },
+    finally = setwd(old_wd)
+  )
+
+  status <- ROBOCOPY_FOLDER(
+    source_dir = tmp_dir,
+    destination_dir = destination_dir,
+    threads = threads,
+    include_subfolders = include_subfolders
+  )
+  message("Temporary folder removed: ", tmp_dir)
+  invisible(status)
+}
